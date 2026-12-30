@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { AI_OFF } from "@abtune/ai";
+import { AI_OFF, AiGate } from "@abtune/ai";
 import {
   missingSettings,
   type SpotifySettings,
@@ -15,7 +15,7 @@ import type { ApiError, Health } from "../api-types.ts";
 import { PERSONALITIES, TYPES_PATH } from "../personalities.ts";
 import { aiHealth, mountAi, type ServerAi } from "./ai.ts";
 import { type CatalogSlot, catalogHealth, readyCatalog } from "./catalog.ts";
-import { fromThisSite } from "./http.ts";
+import { fromThisSite, sameOrigin } from "./http.ts";
 import { buildPlaylist, parsePlaylistRequest, UnknownTrackError } from "./playlist.ts";
 import { clientKey, RateLimiter, type RateLimitSettings, rateLimit } from "./ratelimit.ts";
 import { looksLikeAVisit, shortLinkTag } from "./shortlinks.ts";
@@ -52,6 +52,8 @@ export interface AppOptions {
   readonly eventLimit?: RateLimitSettings | null;
   /** Playlist build times for /api/health. Omitted: a new one on the system clock. */
   readonly timings?: PlaylistTimings;
+  /** How many playlists are built at once, and how many wait. Omitted: 1 and 8. */
+  readonly playlistGate?: AiGate;
 }
 
 /** The public instance: where share links from a loopback or home-network install point. */
@@ -149,6 +151,8 @@ const SECURITY_HEADERS = secureHeaders({
 
 /** A playlist request is a taste vector and a few strings: well under this. */
 export const MAX_BODY_BYTES = 16 * 1024;
+/** When to come back after `busy`: the page asks again by itself. */
+export const BUSY_RETRY_S = 4;
 /** An event report is one name. */
 export const MAX_EVENT_BYTES = 256;
 
@@ -175,6 +179,7 @@ export function createApp({
   playlistLimit = null,
   eventLimit = null,
   timings = new PlaylistTimings(),
+  playlistGate = new AiGate(1, 8),
 }: AppOptions): Hono {
   const app = new Hono();
   const engine = engineVersion(bank);
@@ -216,6 +221,12 @@ export function createApp({
     timings.record(timings.clock() - start);
     stats?.count("playlist_built");
   });
+  // Only this site's own pages: another website could otherwise have every visitor of its own order
+  // playlists here. First, so such a request doesn't use up the visitor's allowance.
+  app.use("/api/playlist", async (c, next) => {
+    if (!sameOrigin(c)) return fail(c, 403, { error: "cross_site" });
+    await next();
+  });
   // The body is never logged: it is a profile, and the server keeps no record of it (HANDOFF §13).
   // One core builds about two playlists a second, so one visitor in a loop could take them all.
   if (playlistLimit) app.use("/api/playlist", rateLimit(playlistLimit));
@@ -240,6 +251,17 @@ export function createApp({
         if (ready.body.error === "catalog_loading") c.header("Retry-After", "2");
         return c.json(ready.body, ready.status);
       }
+      // One at a time whoever asks, and a short line: more visitors than the server can keep up with
+      // are told to come back instead of slowing everyone down. A rerank waits in the AI's own line.
+      const gate = req.rerank && ai.runtime && ai.settings.rerank ? null : playlistGate;
+      if (gate && !(await gate.enter(c.req.raw.signal))) {
+        c.header("Retry-After", String(BUSY_RETRY_S));
+        return fail(c, 503, {
+          error: "busy",
+          message: `The server is busy. Try again in ${BUSY_RETRY_S} s.`,
+          retry_after: BUSY_RETRY_S,
+        });
+      }
       try {
         return c.json(
           await buildPlaylist(ready.catalog, req, engine, {
@@ -252,6 +274,8 @@ export function createApp({
         if (err instanceof UnknownTrackError)
           return fail(c, 400, { error: "bad_request", message: "previous has unknown track ids." });
         throw err;
+      } finally {
+        gate?.leave();
       }
     },
   );
@@ -353,7 +377,9 @@ export function createApp({
       await next();
       if (c.res.status === 200) c.header("Cache-Control", "public, max-age=31536000, immutable");
     });
-    app.use("/*", serveStatic({ root: staticRoot }));
+    // The build packs them once (compress-plugin.ts); packing the big script per request costs the
+    // proxy far more than sending it.
+    app.use("/*", serveStatic({ root: staticRoot, precompressed: true }));
     // The app has no client-side routes (a share link is a #fragment), so any other address is a
     // real 404: answering it with the app would hand crawlers endless copies of the start page.
     app.get("*", pageOf("404.html", 404));

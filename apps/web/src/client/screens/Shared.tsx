@@ -18,7 +18,7 @@ import { LegalLinks, SourceLink } from "../components/SourceLink.tsx";
 import { SpotifyButton } from "../components/SpotifySheet.tsx";
 import type { CardInput } from "../lib/card-image.ts";
 import { download } from "../lib/download.ts";
-import { postPlaylist, retryAfterMs } from "../state/api.ts";
+import { isBusy, postPlaylist, retryAfterMs } from "../state/api.ts";
 import type { HealthState, PlaylistState } from "../state/hooks.ts";
 import { replayShare, shareBase } from "../state/share.ts";
 import { offerSpotify } from "../state/spotify.ts";
@@ -99,7 +99,7 @@ export function Shared({
         return setState({ kind: "ready", data: r.response, request: r.first });
       }
       const err = r.result.ok ? null : r.result;
-      if (err?.status === 429) {
+      if (err && isBusy(err)) {
         setState({ kind: "busy" });
         wait = setTimeout(() => setAttempt((n) => n + 1), retryAfterMs(err.error));
         return;

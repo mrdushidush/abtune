@@ -30,6 +30,10 @@ services:
     # Reached only by Caddy or the tunnel, over the compose network: no published ports.
     expose:
       - "8787"
+    # The name the Caddyfile uses. A tunnel set up for http://app:8787 keeps working.
+    networks:
+      default:
+        aliases: [abtune-app]
     init: true
     restart: unless-stopped
 

@@ -37,6 +37,10 @@ Subcommands:
       Download (default: CATALOG_SAMPLE_URL or the GitHub release), verify and install
       the prebuilt dev sample. Needs neither the dumps nor DuckDB.
 
+  titles [--catalog data/catalog/<version>]
+      Write titles.parquet into a built catalog (a build does it by itself): the titles a
+      playlist shows, laid out so the server finds them quickly. ~140 MB for the full catalog.
+
   report [--catalog data/catalog/<version>] [--out docs/catalog-report-<v>.md]
       Re-render the data quality report from a build's build-stats.json.`;
 
@@ -51,6 +55,8 @@ export async function catalog(argv: readonly string[]): Promise<number> {
       return sample(rest);
     case "fetch":
       return fetchCmd(rest);
+    case "titles":
+      return titles(rest);
     case "report":
       return report(rest);
     case "il-draft":
@@ -231,6 +237,21 @@ async function fetchCmd(argv: readonly string[]): Promise<number> {
   });
   log(
     `Ready in ${((performance.now() - started) / 1000).toFixed(1)}s. Set CATALOG_PATH=${dir.split(path.sep).join("/")} (or leave it unset to use the newest catalog in ${values.out}).`,
+  );
+  return 0;
+}
+
+async function titles(argv: readonly string[]): Promise<number> {
+  const { values } = parseArgs({ args: [...argv], options: { catalog: { type: "string" } } });
+  const catalogDir = values.catalog ?? (await defaultCatalogDir());
+  if (!catalogDir) {
+    console.error("No built catalog found; pass --catalog.");
+    return 1;
+  }
+  const { TITLES_FILE, writeTitles } = await import("@abtune/catalog/titles");
+  const r = await writeTitles(catalogDir);
+  log(
+    `${path.join(catalogDir, TITLES_FILE)}: ${r.tracks.toLocaleString("en")} tracks, ${(r.bytes / 1e6).toFixed(0)} MB`,
   );
   return 0;
 }

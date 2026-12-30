@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { AiGate } from "@abtune/ai";
 import { loadBankFromDisk } from "@abtune/bank/node";
 import type { CatalogManifest } from "@abtune/catalog";
 import { loadCatalog } from "@abtune/catalog/reader";
@@ -14,7 +15,7 @@ import {
 } from "@abtune/engine";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PlaylistRequest, PlaylistResponse } from "../src/api-types.ts";
-import { createApp, MAX_BODY_BYTES } from "../src/server/app.ts";
+import { BUSY_RETRY_S, createApp, MAX_BODY_BYTES } from "../src/server/app.ts";
 import { catalogInfo, catalogSlot } from "../src/server/catalog.ts";
 
 const repo = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
@@ -149,5 +150,70 @@ describe("POST /api/playlist", async () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBe("2");
     expect(await res.json()).toMatchObject({ error: "catalog_loading" });
+  });
+
+  const from = (a: ReturnType<typeof createApp>, headers: Record<string, string>) =>
+    a.request("/api/playlist", {
+      method: "POST",
+      headers: { "content-type": "text/plain", ...headers },
+      body: JSON.stringify(request),
+    });
+
+  it("refuses another website's page, before it counts against the visitor", async () => {
+    const limited = createApp({
+      bank,
+      version: "9.9.9",
+      catalog: slot,
+      playlistLimit: { perMinute: 1, trustProxy: false },
+    });
+    for (const origin of ["https://evil.example", "http://localhost.evil.example", "null"]) {
+      const res = await from(limited, { origin });
+      expect(res.status, origin).toBe(403);
+      expect(await res.json()).toEqual({ error: "cross_site" });
+    }
+    expect((await from(limited, { origin: "http://localhost" })).status).toBe(200);
+    // A script without a browser says no Origin; the visitor's limit is what bounds it.
+    expect((await from(limited, {})).status).toBe(429);
+  });
+
+  it("builds one at a time, lets a few wait, and tells the rest to come back", async () => {
+    let running = 0;
+    let most = 0;
+    const slow = {
+      ...loaded,
+      meta: async (indices: readonly number[]) => {
+        most = Math.max(most, ++running);
+        await new Promise((r) => setTimeout(r, 20));
+        running--;
+        return loaded.meta(indices);
+      },
+    };
+    const slowSlot = catalogSlot(info, Promise.resolve(slow));
+    await slowSlot.settled;
+    const small = createApp({
+      bank,
+      version: "9.9.9",
+      catalog: slowSlot,
+      playlistGate: new AiGate(1, 2),
+    });
+    const all = await Promise.all(Array.from({ length: 5 }, () => from(small, {})));
+    expect(all.map((r) => r.status).sort()).toEqual([200, 200, 200, 503, 503]);
+    expect(most).toBe(1);
+    const busy = all.find((r) => r.status === 503) as Response;
+    expect(busy.headers.get("retry-after")).toBe(String(BUSY_RETRY_S));
+    expect(await busy.json()).toMatchObject({ error: "busy", retry_after: BUSY_RETRY_S });
+    // A refused or failed request gives its place back.
+    const bad = JSON.stringify({ ...request, previous: ["00000000-0000-4000-8000-000000000000"] });
+    for (let i = 0; i < 4; i++)
+      expect(
+        (
+          await small.request("/api/playlist", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: bad,
+          })
+        ).status,
+      ).toBe(400);
+    expect((await from(small, {})).status).toBe(200);
   });
 });
