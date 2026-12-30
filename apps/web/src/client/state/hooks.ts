@@ -6,6 +6,7 @@ import {
   type AiRequestParts,
   buildPlaylistRequest,
   fetchHealth,
+  isBusy,
   postPlaylist,
   retryAfterMs,
 } from "./api.ts";
@@ -35,7 +36,7 @@ export type PlaylistState =
   | { readonly kind: "catalog_loading" }
   | { readonly kind: "catalog_error" }
   | { readonly kind: "stale" }
-  /** Rate limited (429): asks again by itself once the server allows it. */
+  /** Rate limited or a busy server: asks again by itself once the server allows it. */
   | { readonly kind: "busy" }
   | { readonly kind: "down" };
 
@@ -97,7 +98,7 @@ export function usePlaylist(
         last.current = r.data;
         return setState({ kind: "ready", data: r.data, request });
       }
-      if (r.status === 429) {
+      if (isBusy(r)) {
         setState({ kind: "busy" });
         wait = setTimeout(() => setAttempt((n) => n + 1), retryAfterMs(r.error));
         return;

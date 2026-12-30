@@ -132,7 +132,7 @@ pnpm abtune catalog build      # extract → load → songs → candidates → p
 pnpm abtune catalog sample     # optional: the 50k dev sample + 5k fixture from your build
 ```
 
-The build writes `data/catalog/catalog-YYYY.MM/` (tracks.parquet, manifest.json, LICENSE.md) and `docs/catalog-report-YYYY.MM.md`. Every step resumes: rerunning skips finished steps whose inputs are unchanged, and `--from-stage <stage>` reruns one stage and everything after it. `--no-api` skips the ListenBrainz popularity API and ranks by the dump-derived proxy alone.
+The build writes `data/catalog/catalog-YYYY.MM/` (tracks.parquet, titles.parquet, manifest.json, LICENSE.md) and `docs/catalog-report-YYYY.MM.md`. Every step resumes: rerunning skips finished steps whose inputs are unchanged, and `--from-stage <stage>` reruns one stage and everything after it. `--no-api` skips the ListenBrainz popularity API and ranks by the dump-derived proxy alone.
 
 ### Requirements (measured on Windows 11, 12 threads, 32 GB RAM, NVMe SSD, 2026-10-02)
 

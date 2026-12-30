@@ -17,6 +17,7 @@ import { NORMALIZE_MACROS } from "./build/songs.ts";
 import { lit, pathLit } from "./db.ts";
 import { CATALOG_SCHEMA_VERSION, type CatalogManifest } from "./manifest.ts";
 import { SCALAR_COLUMNS } from "./schema.ts";
+import { titlesFor } from "./titles.ts";
 
 /** What a playlist row shows (and exports): display data, never used for scoring. */
 export interface TrackMeta {
@@ -38,6 +39,8 @@ export interface LoadedCatalog {
   readonly dir: string;
   readonly manifest: CatalogManifest;
   readonly columns: CatalogColumns;
+  /** Whether titles come from titles.parquet (titles.ts), the quick way. */
+  readonly titles: boolean;
   /** Wall time of the column load. */
   readonly loadMs: number;
   /** The MusicBrainz recording id of row `index`. */
@@ -67,6 +70,11 @@ const SQUASH = String.raw`CREATE OR REPLACE MACRO squash(s) AS regexp_replace(lo
 export interface LoadOptions {
   /** DuckDB threads (default: all cores). */
   readonly threads?: number;
+  /**
+   * Threads once the columns are loaded (default: as loading). A server that looks up a few titles
+   * per request spends less in all with 1.
+   */
+  readonly lookupThreads?: number;
 }
 
 /** The columns the reader needs, with types, for reading the fixture's JSON lines. */
@@ -118,7 +126,7 @@ const sqlList = (keys: readonly string[]) => `[${keys.map(lit).join(", ")}]`;
 export async function loadCatalog(
   dir: string,
   dims: Dimensions,
-  { threads }: LoadOptions = {},
+  { threads, lookupThreads }: LoadOptions = {},
 ): Promise<LoadedCatalog> {
   const started = performance.now();
   const manifest = JSON.parse(
@@ -289,6 +297,11 @@ export async function loadCatalog(
       }
       return -1;
     };
+    const titles = await titlesFor(conn, dir, manifest);
+    const display = titles ? `read_parquet(${pathLit(titles)})` : src;
+    // titles.parquet has about a thousand row groups: keep their index between lookups.
+    await conn.run("SET parquet_metadata_cache = true");
+    if (lookupThreads) await conn.run(`SET threads = ${Math.max(1, Math.floor(lookupThreads))}`);
     const meta = async (indices: readonly number[]): Promise<TrackMeta[]> => {
       if (indices.length === 0) return [];
       const wanted = indices.map(trackId);
@@ -296,7 +309,7 @@ export async function loadCatalog(
         await conn.runAndReadAll(`
           SELECT track_id, title, artist_credit, release_title, year, coalesce(isrcs, []) AS isrcs,
                  language, primary_cluster, feature_source, listeners, popularity_pct, length_ms
-          FROM ${src} WHERE track_id IN (${wanted.map(lit).join(", ")})`)
+          FROM ${display} WHERE track_id IN (${wanted.map(lit).join(", ")})`)
       ).getRowObjectsJS() as unknown as (TrackMeta & { listeners: bigint | number })[];
       const byId = new Map(rows.map((r) => [r.track_id, { ...r, listeners: Number(r.listeners) }]));
       return wanted.map((id) => {
@@ -341,6 +354,7 @@ export async function loadCatalog(
       dir,
       manifest,
       columns,
+      titles: titles !== null,
       loadMs: performance.now() - started,
       trackId,
       indexOf,

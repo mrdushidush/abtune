@@ -148,7 +148,9 @@ export type ApiErrorCode =
    * This visitor asked for playlists faster than PLAYLISTS_PER_MINUTE (or sent events faster than
    * EVENTS_PER_MINUTE); `retry_after` says when.
    */
-  | "rate_limited";
+  | "rate_limited"
+  /** More playlists were asked for, by everyone, than the server builds at once; `retry_after` too. */
+  | "busy";
 
 /** Why an AI call gave nothing (HANDOFF §10.4): the classic result is used, with a notice. */
 export type AiFailureCode = "off" | "timeout" | "unreachable" | "invalid" | "oversized" | "busy";
@@ -198,7 +200,7 @@ export interface ApiError {
   readonly catalog_version?: string;
   /** On ai_failed. */
   readonly reason?: AiFailureCode;
-  /** On rate_limited: seconds until the next request is allowed (also the Retry-After header). */
+  /** On rate_limited and busy: seconds until it is worth asking again (also the Retry-After header). */
   readonly retry_after?: number;
 }
 

@@ -49,8 +49,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The Dockerfile is now `deploy/Dockerfile`. `docker compose` finds it; with plain `docker build`,
   pass `-f deploy/Dockerfile`. The contributing guide, code of conduct and security policy moved to
   `.github/`, and this changelog to `docs/`.
+- A playlist costs the server about a fifth of the CPU it did: titles come from `titles.parquet`,
+  which `abtune catalog build` now writes and `abtune catalog titles` adds to an existing catalog.
+- The built scripts and styles are packed once, at build (`.br` and `.gz`), not on every request.
 
 ### Security
+- `/api/playlist` answers only this site's own pages (403 `cross_site` for another website's), and
+  builds one playlist at a time with 8 waiting; more get 503 `busy`, and the page asks again.
 - A plain script can no longer add to a public instance's usage counts. `/api/event` counts only
   requests that say they come from the site's own pages (an `Origin` header naming the site, or a
   browser's `Sec-Fetch-Site: same-origin`), and at most `EVENTS_PER_MINUTE` a minute per visitor

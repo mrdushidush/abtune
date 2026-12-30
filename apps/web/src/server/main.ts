@@ -42,17 +42,22 @@ let catalog: CatalogSlot | null = null;
 if (installed) {
   const info = catalogInfo(installed.manifest);
   // Per-catalog generator caches are built before the slot reports ready, so no request pays.
-  const loading = loadCatalog(installed.dir, bank.dimensions).then((loaded) => {
-    warmFamiliarity(loaded.columns);
-    naturalShares(loaded.columns);
-    return loaded;
-  });
+  const loading = loadCatalog(installed.dir, bank.dimensions, { lookupThreads: 1 }).then(
+    (loaded) => {
+      warmFamiliarity(loaded.columns);
+      naturalShares(loaded.columns);
+      return loaded;
+    },
+  );
   catalog = catalogSlot(info, loading);
   catalog.settled.then(() => {
     const state = catalog?.state;
     if (state?.status === "ready") {
       console.log(
-        `Catalog ${info.version} (${info.kind}, ${info.tracks} tracks) ready in ${(state.catalog.loadMs / 1000).toFixed(1)} s`,
+        `Catalog ${info.version} (${info.kind}, ${info.tracks} tracks) ready in ${(state.catalog.loadMs / 1000).toFixed(1)} s` +
+          (state.catalog.titles || info.kind !== "full"
+            ? ""
+            : "; no titles.parquet, so each playlist takes longer (`abtune catalog titles` makes it)"),
       );
     } else if (state?.status === "error") {
       console.error(`Catalog ${installed.dir} failed to load: ${state.message}`);

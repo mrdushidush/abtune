@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./build": "./src/build.ts",
     "./reader": "./src/reader.ts",
-    "./report": "./src/report.ts"
+    "./report": "./src/report.ts",
+    "./titles": "./src/titles.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

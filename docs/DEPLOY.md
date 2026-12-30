@@ -41,6 +41,10 @@ when an app fetches it for a link preview. The server also counts the playlists 
   itself. The visitor is the address Caddy or the tunnel puts last in `X-Forwarded-For`
   (`TRUST_PROXY`), and an IPv6 address counts by its /64. Nothing is stored: the counts live in
   memory, and an address is forgotten within about two minutes of its last request.
+- **It builds playlists one at a time, for this site's pages only.** Whoever asks, one playlist is
+  built at once and 8 wait; more get 503 `busy` with `Retry-After`, and the page asks again by
+  itself. A page of another website is refused (403 `cross_site`), so it can't have its own visitors
+  order playlists here.
 - **It has privacy and terms pages** at `/privacy` and `/terms`, linked from every screen's footer.
   They describe abtune.com: for another instance, edit `apps/web/src/client/privacy.html` and
   `terms.html`.
@@ -118,6 +122,10 @@ dev sample.
   ```sh
   scp -r data/catalog/catalog-2026.09.2 you@server:abtune/deploy/catalog/
   ```
+
+  A catalog built before 2026-12-30 has no `titles.parquet` (142 MB), and without it each playlist
+  costs about five times as much CPU. Make it on the machine that built the catalog, before copying:
+  `pnpm abtune catalog titles`. The server says at start if it's missing.
 
 - **The dev sample** (50k songs, 8 MB), straight from the release:
 

@@ -39,6 +39,7 @@ import { collectStats, renderReport } from "./report.ts";
 import type { SourcesLock } from "./sources.ts";
 import { buildLayout, type Layout, type Log, runStep, type StepRecord } from "./steps.ts";
 import { loadTagMap as readTagMap, type TagMap } from "./tagmap.ts";
+import { writeTitles } from "./titles.ts";
 
 export interface BuildConfig {
   /** e.g. "catalog-2026.10". */
@@ -329,6 +330,7 @@ async function runStages(
         `${JSON.stringify(manifest, null, 2)}\n`,
       );
       await writeFile(path.join(layout.out, "LICENSE.md"), licenseText(manifest));
+      await writeTitles(layout.out);
       return { tracks, bytes, digest };
     },
   );
