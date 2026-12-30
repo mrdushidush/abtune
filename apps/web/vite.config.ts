@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { abtuneBank } from "./src/bank-plugin.ts";
+import { abtuneCompress } from "./src/compress-plugin.ts";
 import { abtunePrerender, abtuneTypePages } from "./src/prerender-plugin.ts";
 
 const client = path.resolve(import.meta.dirname, "src/client");
@@ -41,10 +42,12 @@ export default defineConfig({
     abtunePrerender(client, questions),
     abtuneTypePages(),
     legalPages(),
+    abtuneCompress(),
   ],
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:8787",
+      // The page's own Host, or the server would take its requests for another site's.
+      "/api": { target: "http://127.0.0.1:8787", changeOrigin: false },
       // The short links (/x, /ig, /tt, in any case), which the server redirects.
       "^/([xX]|[iI][gG]|[tT][tT])/?(\\?.*)?$": "http://127.0.0.1:8787",
     },

@@ -30,7 +30,7 @@ import { SpotifyButton } from "../components/SpotifySheet.tsx";
 import type { CardInput } from "../lib/card-image.ts";
 import { download } from "../lib/download.ts";
 import { aiView, failureOf, postTextTweak } from "../state/ai.ts";
-import { MORE_LENGTH, postPlaylist } from "../state/api.ts";
+import { isBusy, MORE_LENGTH, postPlaylist } from "../state/api.ts";
 import type { AiState, AppAction } from "../state/app.ts";
 import { recordVote, type Vote, voteFor } from "../state/feedback.ts";
 import {
@@ -258,7 +258,7 @@ export function Result({
     ops: readonly ShareOp[];
   } | null>(null);
   const [pending, setPending] = useState<"more" | number | null>(null);
-  /** The last "10 more" or swap didn't work: rate limited (`busy`) or anything else. */
+  /** The last "10 more" or swap didn't work: rate limited or a busy server (`busy`), or anything else. */
   const [failed, setFailed] = useState<"busy" | "failed" | null>(null);
   const current = ready && edits?.base === ready.data ? edits : null;
   const shown = ready ? (current?.tracks ?? ready.data.tracks) : [];
@@ -269,8 +269,7 @@ export function Result({
     setFailed(null);
     const req = editRequest(bank.dimensions, aiv.base, tweaks, ready.request, shown, ops, op);
     const r = await postPlaylist(req);
-    if (!r.ok || r.data.tracks.length === 0)
-      setFailed(!r.ok && r.status === 429 ? "busy" : "failed");
+    if (!r.ok || r.data.tracks.length === 0) setFailed(!r.ok && isBusy(r) ? "busy" : "failed");
     else
       setEdits({
         base: ready.data,

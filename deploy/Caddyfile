@@ -11,7 +11,8 @@
 	encode zstd gzip
 	# The app leaves HSTS to the proxy.
 	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy app:8787
+	# Not "app": other compose projects on a network this Caddy joins may use that name too.
+	reverse_proxy abtune-app:8787
 }
 
 www.{$SITE_HOST} {
